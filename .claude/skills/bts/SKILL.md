@@ -68,7 +68,7 @@ plan 파일 · Draft PR · 티어 분류는 없다.
    gh pr view <번호> --json state -q .state   # MERGED 인지 본다
    ```
    `--delete-branch` 가 「main is already used by worktree」로 실패해도 merge 는 된 것이다.
-   이어 달리기 세션은 `gh pr create` 다음, merge 전에 아래 "이어 달리기" 절을 따라 남은 일을 옮긴다.
+   merge 전에 맡은 일을 이 작업 안에서 누락 없이 완료했는지 본다(이어 달리기 세션이든 아니든 같다). 남은 일을 다른 목록으로 넘기지 않고, 완료할 수 없으면 merge 하지 않고 중단해 보고한다.
 3. **정리 (`MERGED` 뒤에만)** — 배경 세션은 먼저 `ExitWorktree`(`keep`)로 루트에 나온다.
    ```bash
    node --experimental-strip-types scripts/workflow/safe-worktree-remove.ts <worktree 경로>
@@ -87,9 +87,7 @@ plan 파일 · Draft PR · 티어 분류는 없다.
 - 진행판. 저장소 안에는 없다. 프롬프트가 가리킨 `~/.claude/plans/<이름>.md` 의 이어 달리기 표가 진행판이다. 계획 파일이 없으면 다음 줄을 띄우지 않는다.
 - 다음 줄. 표에서 이번 줄의 "다음" 칸이다. 그 칸이 없으면 이번 줄 바로 아래 줄이다. "없음"이거나 줄이 없으면 띄우지 않는다.
 - 앞 줄 PR. 이어 달리기 PR 은 제목 끝 괄호에 줄 번호를 넣는다(예: `(FR-UX-06 · Q1)`). A 에서 앞 줄 PR 은 `gh pr list --state merged --search "<줄 번호> in:title"` 로 찾는다.
-- 남은 일(B-1). 자리는 `TODOS.md` 다. 3단계 2 의 `gh pr create` 다음, merge 전에 같은 브랜치에 커밋 · push 한다(PR 번호가 그때 나오고, main 에 직접 push 하지 않는다).
-  머리의 등재 서식대로 쓰되 `- [ ]` 대신 `## ⬜` 제목 줄로 쓰고, `PR #<번호> 남은 것` 은 제목 끝 괄호 안 맨 앞에 넣는다(괄호를 하나 더 붙이지 않는다).
-  예: `## ⬜ apps/web — <증상> (PR #<번호> 남은 것 · 미착수 · T1)`. 이어 달리기는 `TODOS.md` 항목을 띄우지 않는다.
+- 남은 일(B-1). 3단계 2 의 merge 전 확인이다. 이어 달리기는 `TODOS.md` 항목을 띄우지 않는다.
 - 다음 줄 띄우기(B-2). 3단계 2 의 `MERGED` · 3 정리 · 4 Obsidian 이 모두 정상일 때만 한다(진행판 게시는 없다). 입구 명령은 `/bts`, 덧붙일 말은 계획 파일 경로다.
   ```bash
   cd /Users/maxi.moff/Projects/BTS && claude --bg -n "<줄 번호>" "/bts <줄 번호> — 이어 달리기: 진행 알림 · 커밋 · PR 을 평소 한국어로 쓴다 · 계획 <계획 파일 경로>${CLAUDE_JOB_DIR:+ · 앞 세션 ${CLAUDE_JOB_DIR##*/}}"
