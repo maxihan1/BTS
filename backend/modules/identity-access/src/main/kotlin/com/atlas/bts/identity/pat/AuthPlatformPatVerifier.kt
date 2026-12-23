@@ -78,7 +78,10 @@ class AuthPlatformPatVerifier(
         raw: String,
         key: String,
     ): UUID? {
-        if (!inflight.tryAcquire()) throw AuthPlatformUnavailableException("Auth PAT 동시 확인 상한")
+        if (!inflight.tryAcquire()) {
+            log.warn("Auth PAT 동시 확인 상한 {}개 초과", MAX_INFLIGHT)
+            throw AuthPlatformUnavailableException("Auth PAT 동시 확인 상한")
+        }
         return try {
             lookup(uri, raw, key)
         } finally {
@@ -104,7 +107,10 @@ class AuthPlatformPatVerifier(
         return userId
     }
 
-    /** Auth 의 답 — 401·403 은 거절(null), 2xx 는 `authMethod=pat` 일 때 `userId`, 그 밖(3xx · 404 · 429 · 5xx)은 장애로 던진다. */
+    /**
+     * Auth 의 답 — 401·403 은 거절(null), 2xx 는 `authMethod=pat` 일 때 `userId`,
+     * 그 밖(3xx · 404 · 429 · 5xx · 빈 본문)은 장애로 던진다.
+     */
     private fun fetchSubject(
         uri: String,
         raw: String,
@@ -117,13 +123,13 @@ class AuthPlatformPatVerifier(
                 when {
                     status.value() in REJECTED_STATUSES -> Optional.empty()
                     !status.is2xxSuccessful -> throw RestClientException("Auth whoami ${status.value()}")
-                    else ->
+                    else -> {
+                        val body =
+                            response.bodyTo(JsonNode::class.java) ?: throw RestClientException("Auth whoami 본문 없음")
                         Optional.ofNullable(
-                            response.bodyTo(JsonNode::class.java)
-                                ?.takeIf { it.path("authMethod").asText() == "pat" }
-                                ?.path("userId")
-                                ?.textValue(),
+                            body.takeIf { it.path("authMethod").asText() == "pat" }?.path("userId")?.textValue(),
                         )
+                    }
                 }
             }.orElse(null)
 

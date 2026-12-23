@@ -148,10 +148,12 @@ class AuthPlatformPatVerifierTest {
     }
 
     @Test
-    fun `200 인데 본문이 깨졌으면 예외`() {
-        stubBody = "<html>"
+    fun `200 인데 본문이 비었거나 깨졌으면 예외`() {
+        for (body in listOf("", "<html>")) {
+            stubBody = body
 
-        expectUnavailable { verifier().resolveUserId(RAW) }
+            expectUnavailable { verifier().resolveUserId(RAW) }
+        }
     }
 
     @Test
@@ -166,8 +168,9 @@ class AuthPlatformPatVerifierTest {
         val verifier = verifier()
         val callers = Executors.newFixedThreadPool(limit)
         try {
-            val waiting =
-                (0 until limit).map { i -> callers.submit<UUID?> { verifier.resolveUserId(RAW.dropLast(1) + i) } }
+            // RAW 와 겹치면 마지막 확인이 캐시로 통과해 자리를 돌려줬는지 보지 못한다
+            val others = (0 until limit).map { RAW.dropLast(1) + ('a' + it) }
+            val waiting = others.map { callers.submit<UUID?> { verifier.resolveUserId(it) } }
             assertThat(arrived.await(5, SECONDS)).isTrue()
 
             expectUnavailable { verifier.resolveUserId(RAW) }
