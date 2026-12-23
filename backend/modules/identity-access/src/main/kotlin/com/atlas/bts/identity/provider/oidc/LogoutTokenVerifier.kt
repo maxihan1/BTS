@@ -66,7 +66,8 @@ class LogoutTokenVerifier(
     /**
      * [token] 을 확인해 끊을 대상을 돌려준다.
      *
-     * @throws JwtException 서명 · header · claim 중 하나라도 틀리면 (호출자는 400)
+     * @throws JwtException 서명 · header · claim 중 하나라도 틀리면 (호출자는 400). JWKS 를 못 받아 맞는지 모르면
+     *   cause 가 `JWKSetUnavailableException` 이다 (호출자는 503)
      */
     fun verify(token: String): LogoutClaims {
         val jwt = (decoder ?: throw BadLogoutTokenException("Auth issuer 미설정")).decode(token)

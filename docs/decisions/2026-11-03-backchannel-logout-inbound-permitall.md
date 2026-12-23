@@ -33,7 +33,8 @@ permitAll 은 인증 제거가 아니라 **검증 주체 이관**이다 (slack A
 - header `typ = logout+jwt` 만 — Auth 가 발급한 access token · id token 을 logout token 으로 돌려 쓰지 못한다.
 - `iss` = Auth · `aud` 에 BTS client_id · `exp` 있음 · 안 지남 · `iat` ±5분 · `events` 에 back-channel logout 키 ·
   `nonce` 없음 · `sid` 나 `sub`.
-- 틀리면 400 `invalid_request`, 맞으면 200. 둘 다 `Cache-Control: no-store`.
+- 틀리면 400 `invalid_request`, 맞으면 200. Auth JWKS 를 못 받아 맞는지 모르면 503 `provider_unavailable`
+  (2026-12-23. Auth_platform `docs/token-policy.md` §7). 모두 `Cache-Control: no-store`.
 
 decoder 는 컴포넌트 안에만 둔다. 두 번째 `JwtDecoder` @Bean 은 BTS 자신의 resource server 를 모호하게 만든다.
 
