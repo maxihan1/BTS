@@ -9,7 +9,7 @@ export const HOME = process.env.HOME || process.env.USERPROFILE || '';
 // 메모리는 저장소 밖이다. CI 가 볼 수 없다 — 생성기 자가진단으로 지킨다.
 export const MEMORY_DIR = path.join(
   HOME,
-  '.claude/projects/-Users-maxi-moff-Projects-BTS/memory',
+  '.claude/projects/-Users-maxi-projects-qahgub-BTS/memory',
 );
 
 // ★「룰 L 이 강제한다」는 문구를 지웠다 (2026-09-09). **그 룰은 쓰인 적이 없다** —
