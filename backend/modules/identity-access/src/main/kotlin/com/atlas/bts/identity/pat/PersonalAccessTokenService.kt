@@ -35,7 +35,10 @@ internal fun sha256Hex(raw: String): String {
  *
  * @param message 내부 로깅용 원인 설명 (외부 응답에 포함 금지)
  */
-class PatVerificationException(message: String) : RuntimeException(message)
+open class PatVerificationException(message: String) : RuntimeException(message)
+
+/** BTS DB 에 있지만 만료 · 폐기된 PAT. 틀린 것이 확실해서 [PatUserResolver] 가 Auth 에 묻지 않는다. */
+class PatInactiveException : PatVerificationException("PAT is expired or revoked")
 
 /**
  * Personal Access Token 서비스 (FR-AU-09 Task 18 · FR-API-04 / SDD §19.5).
@@ -73,7 +76,7 @@ class PersonalAccessTokenService(
      * 2. [PersonalAccessTokenRepository.findByTokenHash] 로 DB 조회
      * 3. 미존재 → [PatVerificationException] (Result.failure)
      * 4. [PersonalAccessToken.isActive] 로 만료/revoke 확인
-     * 5. 비활성 → [PatVerificationException] (Result.failure)
+     * 5. 비활성 → [PatInactiveException] (Result.failure)
      * 6. 통과 시 [markLastUsed] 호출 후 Result.success(pat) 반환
      *
      * raw token 은 절대 로그에 남기지 않는다 (DATA.md §8).
@@ -93,7 +96,7 @@ class PersonalAccessTokenService(
         val now = Instant.now()
         if (!pat.isActive(now)) {
             log.debug("PAT verify — 비활성 PAT id={} (expired or revoked)", pat.id)
-            return Result.failure(PatVerificationException("PAT is expired or revoked"))
+            return Result.failure(PatInactiveException())
         }
 
         markLastUsed(pat.id)

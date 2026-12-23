@@ -32,6 +32,15 @@ class PatUserResolverTest {
     }
 
     @Test
+    fun `만료 · 폐기된 BTS PAT 는 Auth 에 묻지 않고 거절한다`() {
+        every { patService.verify(RAW) } returns Result.failure(PatInactiveException())
+        every { authVerifier.resolveUserId(RAW) } throws AuthPlatformUnavailableException("Auth 꺼짐")
+
+        assertThat(resolver.resolvePatUserId(RAW)).isNull()
+        verify(exactly = 0) { authVerifier.resolveUserId(any()) }
+    }
+
+    @Test
     fun `Auth 확인기가 없으면 BTS DB 만 본다`() {
         every { patService.verify(RAW) } returns Result.failure(PatVerificationException("PAT not found"))
 
