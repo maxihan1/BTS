@@ -27,7 +27,8 @@ import java.util.concurrent.Semaphore
  * 사용자를 찾는 것과 같은 행이라 새 신원 연결은 생기지 않는다. 연결 행이 없으면(SSO 로 한 번도 안 들어옴) null.
  *
  * - 캐시 key 는 `sha256Hex(raw)`. 확인 성공은 5분, 거절(Auth 401·403 · 연결 없음)은 1분 기억한다 — Auth 가 whoami 마다
- *   감사 1줄을 남기므로 요청마다 묻지 않는다. 팜 identity-bts 와 같은 값. 그 밖의 응답 · 망 오류는 기억하지 않는다.
+ *   감사 1줄을 남기므로 요청마다 묻지 않는다. 팜 identity-bts 와 같은 값.
+ * - 그 밖의 응답 · 망 오류 · 동시 상한 초과는 맞는지 모르는 것이라 기억하지 않고 [AuthPlatformUnavailableException] 을 던진다(503).
  * - `bts.auth-platform.issuer-uri` 가 비면 확인하지 않는다(null).
  * - SSO kill switch — 관리자가 `oidc_provider_configs(registration_id=auth).enabled=false` 로 SSO 를 끄면 Auth PAT 도
  *   막힌다. 캐시보다 먼저 봐서 끄는 즉시 반영된다.
@@ -54,7 +55,8 @@ class AuthPlatformPatVerifier(
      * Auth PAT 의 주인인 BTS 사용자 id 를 돌려준다.
      *
      * @param raw `pat_` 로 시작하는 raw token
-     * @return 연결된 BTS 사용자 id. Auth 거절 · 연결 없음 · Auth 장애 · issuer 미설정 · SSO 꺼짐 · 형식 불일치면 null
+     * @return 연결된 BTS 사용자 id. Auth 거절 · 연결 없음 · issuer 미설정 · SSO 꺼짐 · 형식 불일치면 null
+     * @throws AuthPlatformUnavailableException Auth 에 물어보지 못해 맞는지 모르면
      */
     fun resolveUserId(raw: String): UUID? {
         val uri = whoamiUri?.takeIf { PAT_FORMAT.matches(raw) && ssoEnabled() } ?: return null
@@ -69,14 +71,14 @@ class AuthPlatformPatVerifier(
 
     private fun ssoEnabled(): Boolean = oidcProviderConfigs.findEnabledByRegistrationId(REGISTRATION_ID) != null
 
-    // ponytail: 동시 MAX_INFLIGHT 개를 넘으면 기다리지 않고 401(기억하지 않음) — Auth 가 느려도 BTS request thread 를 그 이상
-    //   잡지 않는다. 정상 부하에서 401 이 보이면 single-flight · 대기열로 바꾼다
+    // ponytail: 동시 MAX_INFLIGHT 개를 넘으면 기다리지 않고 503(기억하지 않음) — Auth 가 느려도 BTS request thread 를 그 이상
+    //   잡지 않는다. 정상 부하에서 503 이 보이면 single-flight · 대기열로 바꾼다
     private fun lookupWithinLimit(
         uri: String,
         raw: String,
         key: String,
     ): UUID? {
-        if (!inflight.tryAcquire()) return null
+        if (!inflight.tryAcquire()) throw AuthPlatformUnavailableException("Auth PAT 동시 확인 상한")
         return try {
             lookup(uri, raw, key)
         } finally {
@@ -93,9 +95,8 @@ class AuthPlatformPatVerifier(
             try {
                 fetchSubject(uri, raw)
             } catch (e: RestClientException) {
-                // ponytail: Auth 장애는 기억하지 않고 401 — 클라이언트가 재시도와 거절을 구분해야 하면 503 으로 바꾼다
                 log.warn("Auth PAT 확인 실패 — {}", e.javaClass.simpleName)
-                return null
+                throw AuthPlatformUnavailableException("Auth whoami 를 확인하지 못함", e)
             }
         val userId =
             subject?.let { externalAccountRepository.findByProviderIdAndExternalSubject(OIDC_PROVIDER_ID, it)?.userId }
@@ -141,3 +142,9 @@ class AuthPlatformPatVerifier(
             Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(CACHE_MAX_SIZE).build()
     }
 }
+
+/**
+ * Auth_platform 에 물어보지 못해 PAT 가 맞는지 모른다. 거절(null → 401)과 달리 [com.atlas.bts.identity.web.PatAuthenticationFilter]
+ * 가 503 으로 답한다 (Auth_platform `docs/token-policy.md` §7).
+ */
+class AuthPlatformUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

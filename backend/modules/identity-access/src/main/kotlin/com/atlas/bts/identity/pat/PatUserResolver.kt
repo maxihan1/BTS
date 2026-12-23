@@ -18,6 +18,7 @@ class PatUserResolver(
     /**
      * @param raw `pat_` 로 시작하는 raw token
      * @return PAT 주인인 BTS 사용자 id. 어느 쪽에서도 확인되지 않으면 null
+     * @throws AuthPlatformUnavailableException Auth 에 물어보지 못해 맞는지 모르면
      */
     fun resolvePatUserId(raw: String): UUID? =
         personalAccessTokenService.verify(raw).getOrNull()?.userId

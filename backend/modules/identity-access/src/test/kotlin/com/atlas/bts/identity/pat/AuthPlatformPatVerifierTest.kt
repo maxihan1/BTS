@@ -11,12 +11,17 @@ import com.sun.net.httpserver.HttpServer
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -30,6 +35,10 @@ class AuthPlatformPatVerifierTest {
     private var stubStatus = 200
     private var stubBody = """{"userId":"$AUTH_SUB","username":"alice","authMethod":"pat"}"""
 
+    /** 답하기 전에 할 일 — 동시 확인 상한을 볼 때만 붙잡아 둔다 */
+    private var beforeAnswer: () -> Unit = {}
+    private val serverThreads = Executors.newCachedThreadPool()
+
     private lateinit var server: HttpServer
     private val externalAccounts: ExternalAccountRepository = mockk()
     private val ssoConfigs: OidcProviderConfigReader = mockk()
@@ -37,9 +46,11 @@ class AuthPlatformPatVerifierTest {
     @BeforeEach
     fun startServer() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = serverThreads
         server.createContext("/api/v1/users/me/whoami") { exchange ->
             hits.incrementAndGet()
             lastAuthorization.set(exchange.requestHeaders.getFirst("Authorization"))
+            beforeAnswer()
             val bytes = stubBody.toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.sendResponseHeaders(stubStatus, bytes.size.toLong())
@@ -54,6 +65,7 @@ class AuthPlatformPatVerifierTest {
     @AfterEach
     fun stopServer() {
         server.stop(0)
+        serverThreads.shutdownNow()
     }
 
     private fun verifier(issuer: String = stubIssuer()) = AuthPlatformPatVerifier(externalAccounts, ssoConfigs, issuer)
@@ -108,23 +120,66 @@ class AuthPlatformPatVerifierTest {
     }
 
     @Test
-    fun `Auth 장애(5xx)는 기억하지 않는다 — 두 번 부르면 HTTP 도 2번`() {
+    fun `Auth 장애(5xx)는 거절이 아니라 예외이고 기억하지 않는다 — 돌아오면 바로 확인된다`() {
         stubStatus = 503
         val verifier = verifier()
 
-        verifier.resolveUserId(RAW)
-        assertThat(verifier.resolveUserId(RAW)).isNull()
+        repeat(2) { expectUnavailable { verifier.resolveUserId(RAW) } }
+        assertThat(hits.get()).isEqualTo(2)
+
+        stubStatus = 200
+        assertThat(verifier.resolveUserId(RAW)).isEqualTo(BTS_USER_ID)
+    }
+
+    @Test
+    fun `401·403 이 아닌 4xx(배포 중 404 등)는 거절이 아니라 장애 — 예외이고 기억하지 않는다`() {
+        stubStatus = 404
+        val verifier = verifier()
+
+        repeat(2) { expectUnavailable { verifier.resolveUserId(RAW) } }
         assertThat(hits.get()).isEqualTo(2)
     }
 
     @Test
-    fun `401·403 이 아닌 4xx(배포 중 404 등)는 거절이 아니라 장애 — 기억하지 않는다`() {
-        stubStatus = 404
-        val verifier = verifier()
+    fun `Auth 에 연결하지 못하면 예외`() {
+        val closedPort = ServerSocket(0).use { it.localPort }
 
-        verifier.resolveUserId(RAW)
-        assertThat(verifier.resolveUserId(RAW)).isNull()
-        assertThat(hits.get()).isEqualTo(2)
+        expectUnavailable { verifier(issuer = "http://127.0.0.1:$closedPort").resolveUserId(RAW) }
+    }
+
+    @Test
+    fun `200 인데 본문이 깨졌으면 예외`() {
+        stubBody = "<html>"
+
+        expectUnavailable { verifier().resolveUserId(RAW) }
+    }
+
+    @Test
+    fun `동시 확인이 상한에 차면 Auth 를 부르지 않고 바로 예외 — 자리가 나면 확인된다`() {
+        val limit = 8
+        val arrived = CountDownLatch(limit)
+        val release = CountDownLatch(1)
+        beforeAnswer = {
+            arrived.countDown()
+            release.await(5, SECONDS)
+        }
+        val verifier = verifier()
+        val callers = Executors.newFixedThreadPool(limit)
+        try {
+            val waiting =
+                (0 until limit).map { i -> callers.submit<UUID?> { verifier.resolveUserId(RAW.dropLast(1) + i) } }
+            assertThat(arrived.await(5, SECONDS)).isTrue()
+
+            expectUnavailable { verifier.resolveUserId(RAW) }
+            assertThat(hits.get()).isEqualTo(limit)
+
+            release.countDown()
+            waiting.forEach { assertThat(it.get(5, SECONDS)).isEqualTo(BTS_USER_ID) }
+            assertThat(verifier.resolveUserId(RAW)).isEqualTo(BTS_USER_ID)
+        } finally {
+            release.countDown()
+            callers.shutdownNow()
+        }
     }
 
     @Test
@@ -147,6 +202,11 @@ class AuthPlatformPatVerifierTest {
     fun `issuer 설정이 없으면 HTTP 없이 null`() {
         assertThat(verifier(issuer = "").resolveUserId(RAW)).isNull()
         assertThat(hits.get()).isZero()
+    }
+
+    /** 맞는지 모른다 — null(거절)로 뭉개지면 클라이언트가 401 을 받고 포기한다 */
+    private fun expectUnavailable(call: () -> Unit) {
+        assertThatThrownBy(call).isInstanceOf(AuthPlatformUnavailableException::class.java)
     }
 
     private fun linked() =

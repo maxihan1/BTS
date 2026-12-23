@@ -23,10 +23,11 @@ Maxi 결정 — 「통합계정인데 각각 PAT 가 있는 게 더 이상하다
    200 · `authMethod=pat` 이면 `userId`(= Auth OIDC `sub`)로 `user_external_accounts(provider=OIDC seed, external_subject=sub)` 를 찾는다.
    SSO 로그인이 사용자를 찾는 행과 같아서 새 신원 연결은 생기지 않는다. **연결 행이 없으면 401** — 새 계정은 만들지 않는다.
 4. **캐시.** Caffeine, key `sha256Hex(raw)`, 성공 5분 · 거절(Auth 401·403 · 연결 없음) 1분(Device Farm identity-bts 와 같은 값).
-   Auth 가 whoami 마다 감사 1줄을 남긴다. 그 밖의 응답(3xx · 404 · 429 · 5xx)과 망 오류는 기억하지 않고 401 이다 —
-   재시도와 거절을 구분할 필요가 생기면 503 으로 바꾼다.
+   Auth 가 whoami 마다 감사 1줄을 남긴다. 그 밖의 응답(3xx · 404 · 429 · 5xx)과 망 오류는 맞는지 모르는 것이라 기억하지 않고
+   503 `provider_unavailable` 이다. 처음에는 401 이었는데, 부르는 쪽이 거절과 구분해 다시 보낼 수 있게 2026-12-23 에 바꿨다
+   (규칙은 Auth_platform `docs/token-policy.md` §7). Test Commander 의 이슈 등록은 401 이면 포기하고 5xx 면 다시 보낸다.
 5. **막는 장치.** SSO kill switch(`oidc_provider_configs(registration_id=auth).enabled=false`)가 Auth PAT 도 막는다(캐시보다 먼저 본다).
-   인증 없는 요청도 이 길을 타므로 형식(`pat_` + base62 48자)이 맞을 때만, 동시 8개까지만 Auth 를 부른다 — 넘치면 기다리지 않고 401.
+   인증 없는 요청도 이 길을 타므로 형식(`pat_` + base62 48자)이 맞을 때만, 동시 8개까지만 Auth 를 부른다 — 넘치면 기다리지 않고 503(2026-12-23 전에는 401).
 6. **기존 BTS PAT 는 만료까지 산다.** `verify` · 표 · 검사 경로는 남는다. 급히 끊을 BTS PAT 는 SQL 로 폐기한다.
    표와 검사 경로는 활성 BTS PAT 가 0 이 된 뒤 따로 지운다.
 7. principal 은 지금처럼 BTS 사용자 UUID 문자열 + `ROLE_PAT` 이다. `PAT_USED` 감사도 그대로 남긴다.
