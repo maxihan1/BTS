@@ -29,6 +29,7 @@ import org.springframework.web.filter.OncePerRequestFilter
  * - PAT 검증 실패(만료·revoke·미존재) 시 SecurityContext 를 설정하지 않고 필터 체인을 계속 진행한다.
  *   이후 JWT 필터 또는 인가 체크에서 401 이 반환된다.
  * - Auth_platform 에 물어보지 못해 맞는지 모르면 여기서 503 으로 끝낸다 — 클라이언트가 거절과 구분해 다시 보낸다.
+ *   로그인이 필요 없는 경로도 PAT 를 붙여 부르면 같다.
  * - 검증 실패 원인은 외부에 노출하지 않는다 (내부 로깅 한정).
  */
 class PatAuthenticationFilter(

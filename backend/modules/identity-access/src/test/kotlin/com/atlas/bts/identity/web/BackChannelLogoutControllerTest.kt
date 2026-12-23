@@ -1,4 +1,4 @@
-// back-channel logout 수신 슬라이스 테스트 — 익명 도달(permitAll · CSRF 예외) · logout_token 서명 · claim 규칙 200/400 (S24)
+// back-channel logout 수신 슬라이스 테스트 — 익명 도달(permitAll · CSRF 예외) · logout_token 서명 · claim 규칙 200/400/503 (S24)
 
 package com.atlas.bts.identity.web
 

@@ -28,6 +28,7 @@ Maxi 결정 — 「통합계정인데 각각 PAT 가 있는 게 더 이상하다
    (규칙은 Auth_platform `docs/token-policy.md` §7). Test Commander 의 이슈 등록은 401 이면 포기하고 5xx 면 다시 보낸다.
 5. **막는 장치.** SSO kill switch(`oidc_provider_configs(registration_id=auth).enabled=false`)가 Auth PAT 도 막는다(캐시보다 먼저 본다).
    인증 없는 요청도 이 길을 타므로 형식(`pat_` + base62 48자)이 맞을 때만, 동시 8개까지만 Auth 를 부른다 — 넘치면 기다리지 않고 503(2026-12-23 전에는 401).
+   로그인이 필요 없는 경로도 Auth PAT 를 붙여 부르면, Auth 에 물어보지 못하는 동안에는 503 이다.
 6. **기존 BTS PAT 는 만료까지 산다.** `verify` · 표 · 검사 경로는 남는다. 급히 끊을 BTS PAT 는 SQL 로 폐기한다.
    표와 검사 경로는 활성 BTS PAT 가 0 이 된 뒤 따로 지운다.
 7. principal 은 지금처럼 BTS 사용자 UUID 문자열 + `ROLE_PAT` 이다. `PAT_USED` 감사도 그대로 남긴다.

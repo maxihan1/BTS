@@ -34,7 +34,8 @@ permitAll 은 인증 제거가 아니라 **검증 주체 이관**이다 (slack A
 - `iss` = Auth · `aud` 에 BTS client_id · `exp` 있음 · 안 지남 · `iat` ±5분 · `events` 에 back-channel logout 키 ·
   `nonce` 없음 · `sid` 나 `sub`.
 - 틀리면 400 `invalid_request`, 맞으면 200. Auth JWKS 를 못 받아 맞는지 모르면 503 `provider_unavailable`
-  (2026-12-23. Auth_platform `docs/token-policy.md` §7). 모두 `Cache-Control: no-store`.
+  (2026-12-23. Auth_platform `docs/token-policy.md` §7). 모두 `Cache-Control: no-store`. JWKS 를 못 받은 뒤 30초 안에
+  세 번째로 온 token 부터는 다시 받기 제한에 걸려 400 이다. Auth 는 다시 보내지 않으므로 Auth log 의 상태 코드만 다르다.
 
 decoder 는 컴포넌트 안에만 둔다. 두 번째 `JwtDecoder` @Bean 은 BTS 자신의 resource server 를 모호하게 만든다.
 
@@ -58,7 +59,7 @@ decoder 는 컴포넌트 안에만 둔다. 두 번째 `JwtDecoder` @Bean 은 BTS
 - **R2 Auth 키 탈취** — Auth 서명 키가 새면 임의 사용자의 Bunker 세션을 끊을 수 있다 (가용성만, 데이터 노출 없음).
   그 경우 Auth 로그인 자체가 무너진 상태라 이 경로가 더하는 위험은 작다.
 - **R3 rate limit 없음** — 모든 비인증 경로 공통 기존 부채 (git ADR R4). 서명 확인 전 비용은 JWT 파싱 한 번.
-  모르는 `kid` 로 Auth JWKS 를 다시 받게 만드는 길은 막았다 — JWKS 캐시 5분 · 다시 받기 30초에 한 번 ·
+  모르는 `kid` 로 Auth JWKS 를 다시 받게 만드는 길은 막았다 — JWKS 캐시 5분 · 다시 받기 30초에 두 번까지 ·
   연결 3초 · 읽기 5초 timeout (`LogoutTokenVerifier`). Auth 가 멈춰도 worker 는 최대 8초만 묶인다.
 - **R4 끊긴 탭의 refresh 가 replay 감사로 남는다** — back-channel 은 브라우저 cookie 를 지울 수 없어, 끊긴 BTS 탭의
   다음 `/refresh` 가 `RefreshTokenService.rotate` 의 replay 분기(`SUSPICIOUS_REFRESH_REPLAY`)로 들어간다. 비밀번호 변경 ·
