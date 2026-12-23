@@ -1,4 +1,4 @@
-// back-channel logout 수신 슬라이스 테스트 — 익명 도달(permitAll · CSRF 예외) · logout_token 서명 · claim 규칙 200/400 (S24)
+// back-channel logout 수신 슬라이스 테스트 — 익명 도달(permitAll · CSRF 예외) · logout_token 서명 · claim 규칙 200/400/503 (S24)
 
 package com.atlas.bts.identity.web
 
@@ -44,8 +44,10 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.cors.CorsConfigurationSource
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -73,6 +75,11 @@ class BackChannelLogoutControllerTest {
                     ex.responseHeaders.add("Content-Type", "application/json")
                     ex.sendResponseHeaders(200, body.size.toLong())
                     ex.responseBody.use { it.write(body) }
+                }
+                createContext("/down/oauth2/jwks") { ex -> ex.use { it.sendResponseHeaders(500, -1) } }
+                createContext("/broken/oauth2/jwks") { ex ->
+                    ex.sendResponseHeaders(200, 0)
+                    ex.responseBody.use { it.write("<html>".toByteArray()) }
                 }
                 start()
             }
@@ -238,6 +245,26 @@ class BackChannelLogoutControllerTest {
         repeat(3) { i -> expectRejected(sign(claims().build(), key = RSAKeyGenerator(2048).keyID("x-$i").generate())) }
 
         assertThat(jwksFetches.get() - before).isLessThanOrEqualTo(1)
+    }
+
+    @Test
+    fun `Auth JWKS 를 못 받으면 맞는 token 인지 몰라 400 이 아니라 503 — 500 · 깨진 본문 · 연결 거절`() {
+        val closedPort = ServerSocket(0).use { it.localPort }
+
+        listOf("$issuer/down", "$issuer/broken", "http://127.0.0.1:$closedPort").forEach { unreachable ->
+            // 다른 테스트가 받아 둔 키가 섞이지 않게 확인기를 새로 만든다
+            val controller = BackChannelLogoutController(LogoutTokenVerifier(unreachable, CLIENT_ID), service)
+            MockMvcBuilders.standaloneSetup(controller).build()
+                .perform(
+                    post("/api/v1/auth/backchannel-logout")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("logout_token", sign(claims().issuer(unreachable).build())),
+                )
+                .andExpect(status().isServiceUnavailable)
+                .andExpect(jsonPath("$.error").value("provider_unavailable"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+        }
+        verify(exactly = 0) { service.logout(any()) }
     }
 
     @Test

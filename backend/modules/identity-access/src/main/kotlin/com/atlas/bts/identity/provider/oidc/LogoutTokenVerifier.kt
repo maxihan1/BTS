@@ -39,7 +39,7 @@ import java.time.Instant
  *
  * **JWKS 받기 — 로그인 없는 경로라 공격자가 부르는 횟수를 정한다.** 모르는 `kid` 마다 다시 받으면 익명 요청이
  * 그대로 Auth 로 가는 요청이 되고, Auth 가 멈춰 있으면 worker 가 묶인다. 그래서 Nimbus [JWKSourceBuilder]
- * 기본값(캐시 5분 · 다시 받기 30초에 한 번)에 연결 3초 · 읽기 5초 timeout 을 건다. 제한에 걸린 token 은 400.
+ * 기본값(캐시 5분 · 다시 받기 30초에 두 번까지)에 연결 3초 · 읽기 5초 timeout 을 건다. 제한에 걸린 token 은 400.
  */
 @Component
 class LogoutTokenVerifier(
@@ -66,7 +66,8 @@ class LogoutTokenVerifier(
     /**
      * [token] 을 확인해 끊을 대상을 돌려준다.
      *
-     * @throws JwtException 서명 · header · claim 중 하나라도 틀리면 (호출자는 400)
+     * @throws JwtException 서명 · header · claim 중 하나라도 틀리면 (호출자는 400). JWKS 를 못 받아 맞는지 모르면
+     *   cause 가 `JWKSetUnavailableException` 이다 (호출자는 503)
      */
     fun verify(token: String): LogoutClaims {
         val jwt = (decoder ?: throw BadLogoutTokenException("Auth issuer 미설정")).decode(token)

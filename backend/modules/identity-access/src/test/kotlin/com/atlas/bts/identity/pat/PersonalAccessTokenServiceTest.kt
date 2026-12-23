@@ -99,7 +99,8 @@ class PersonalAccessTokenServiceTest {
         val result = service.verify(rawTokenValid)
 
         assertThat(result.isFailure).isTrue()
-        assertThat(result.exceptionOrNull()).isInstanceOf(PatVerificationException::class.java)
+        // 만료로 알리면 PatUserResolver 가 Auth 에 묻지 않아 Auth PAT 가 모두 막힌다
+        assertThat(result.exceptionOrNull()).isExactlyInstanceOf(PatVerificationException::class.java)
     }
 
     // ── verify 실패 — 만료 ───────────────────────────────────────────────────
@@ -113,7 +114,7 @@ class PersonalAccessTokenServiceTest {
         val result = service.verify(rawTokenValid)
 
         assertThat(result.isFailure).isTrue()
-        assertThat(result.exceptionOrNull()).isInstanceOf(PatVerificationException::class.java)
+        assertThat(result.exceptionOrNull()).isInstanceOf(PatInactiveException::class.java)
         verify(exactly = 0) { patRepository.updateLastUsed(any()) }
     }
 
@@ -127,7 +128,7 @@ class PersonalAccessTokenServiceTest {
         val result = service.verify(rawTokenValid)
 
         assertThat(result.isFailure).isTrue()
-        assertThat(result.exceptionOrNull()).isInstanceOf(PatVerificationException::class.java)
+        assertThat(result.exceptionOrNull()).isInstanceOf(PatInactiveException::class.java)
         verify(exactly = 0) { patRepository.updateLastUsed(any()) }
     }
 
